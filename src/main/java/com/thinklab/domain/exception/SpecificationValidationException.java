@@ -1,5 +1,6 @@
 package com.thinklab.domain.exception;
 
+import com.thinklab.kit.domain.BusinessException;
 import java.util.Collections;
 import java.util.List;
 import java.util.Objects;

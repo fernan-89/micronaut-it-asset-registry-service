@@ -54,9 +54,9 @@ not preclude this new, correct one.
    `findById`/`switchIfEmpty` and before `Asset.updateInfo` — a rejected update never produces a partial
    write.
 5. **`ERR-AST-00422` maps to HTTP 422 Unprocessable Entity** in `GlobalExceptionHandler`, carrying a
-   `violations` array extension member on the RFC 7807 problem document (same pattern as the existing
-   `debug_info` extension on generic failures) — distinct from the 409 family `ERR-AST-00409` still
-   covers.
+   `violations` array extension member on the RFC 7807 problem document — distinct from the 409 family
+   `ERR-AST-00409` still covers. *(Since kit 0.7.0 the handler lives in `micronaut-thinklab-service-kit` and the member
+   comes from this service's `ViolationsProblemExtension`.)*
 
 ## Consequences
 - Positive: schema enforcement is live and strict when a tenant opts in, with zero behavior change for
