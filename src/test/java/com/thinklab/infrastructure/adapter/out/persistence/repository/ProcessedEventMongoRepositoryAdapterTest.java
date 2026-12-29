@@ -8,6 +8,7 @@ import com.mongodb.client.result.InsertOneResult;
 import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoCollection;
 import com.mongodb.reactivestreams.client.MongoDatabase;
+import com.thinklab.kit.data.ServiceDatabase;
 import org.bson.BsonDocument;
 import org.bson.BsonString;
 import org.bson.Document;
@@ -21,7 +22,6 @@ import reactor.test.StepVerifier;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @SuppressWarnings("unchecked")
@@ -34,12 +34,13 @@ class ProcessedEventMongoRepositoryAdapterTest {
     @BeforeEach
     void setUp() {
         when(client.getDatabase("assets_db")).thenReturn(database);
-        when(client.getDatabase(AssetMongoRepositoryAdapter.DEFAULT_DATABASE)).thenReturn(database);
-        when(database.getCollection("processed_events")).thenReturn(collection);
+        when(client.getDatabase("assets_db")).thenReturn(database);
+        when(database.getCollection("processed_events", Document.class)).thenReturn(collection);
+        when(collection.withCodecRegistry(any())).thenReturn(collection);
     }
 
     private ProcessedEventMongoRepositoryAdapter adapter() {
-        return new ProcessedEventMongoRepositoryAdapter(client, "mongodb://mongo:27017/assets_db");
+        return new ProcessedEventMongoRepositoryAdapter(new ServiceDatabase(client, "mongodb://mongo:27017/assets_db"));
     }
 
     private static MongoWriteException writeError(int code) {
@@ -72,20 +73,8 @@ class ProcessedEventMongoRepositoryAdapterTest {
     }
 
     @Test
-    @DisplayName("a URI without a database uses the service default")
-    void defaultDatabase() {
-        when(collection.countDocuments(any(Bson.class), any(CountOptions.class))).thenReturn(Mono.just(0L));
-
-        new ProcessedEventMongoRepositoryAdapter(client, "mongodb://mongo:27017").isProcessed("k").block();
-
-        verify(client).getDatabase(AssetMongoRepositoryAdapter.DEFAULT_DATABASE);
-    }
-
-    @Test
     @DisplayName("guards")
     void guards() {
-        assertThrows(NullPointerException.class, () -> new ProcessedEventMongoRepositoryAdapter(null, "mongodb://h/db"));
-        assertThrows(NullPointerException.class, () -> new ProcessedEventMongoRepositoryAdapter(client, null));
         assertThrows(NullPointerException.class, () -> adapter().isProcessed(null));
         assertThrows(NullPointerException.class, () -> adapter().markProcessed(null));
     }

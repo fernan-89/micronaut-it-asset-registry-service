@@ -19,6 +19,7 @@ import com.thinklab.domain.model.Asset.AssetCategory;
 import com.thinklab.domain.model.Asset.AssetStatus;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument.AssetPersistenceMapper;
+import com.thinklab.kit.data.ServiceDatabase;
 import org.bson.BsonDocument;
 import org.bson.BsonObjectId;
 import org.bson.codecs.configuration.CodecRegistries;
@@ -72,7 +73,7 @@ class AssetMongoRepositoryAdapterTest {
         when(mongoClient.getDatabase("thinklab_asset_db")).thenReturn(mongoDatabase);
         when(mongoDatabase.getCollection("assets", AssetDocument.class)).thenReturn(mongoCollection);
         when(mongoCollection.withCodecRegistry(any())).thenReturn(mongoCollection);
-        adapter = new AssetMongoRepositoryAdapter(mongoClient, "mongodb://localhost:27017/thinklab_asset_db");
+        adapter = new AssetMongoRepositoryAdapter(new ServiceDatabase(mongoClient, "mongodb://localhost:27017/thinklab_asset_db"));
 
         organisationId = UUID.randomUUID();
         assetId = UUID.randomUUID();
