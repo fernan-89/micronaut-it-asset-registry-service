@@ -1,5 +1,6 @@
 package com.thinklab.infrastructure.adapter.out.persistence;
 
+import com.thinklab.kit.test.Containers;
 import com.thinklab.application.usecase.ControlAssetUseCase;
 import com.thinklab.domain.exception.InvalidAssetStatusException;
 import com.thinklab.domain.model.Asset;
@@ -37,7 +38,7 @@ class TransitionRaceIT implements TestPropertyProvider {
 
     @Override
     public Map<String, String> getProperties() {
-        return Map.of("mongodb.uri", MongoContainer.uri(DATABASE));
+        return Map.of("mongodb.uri", Containers.mongoUri(DATABASE));
     }
 
     @Inject AssetRepository assets;
