@@ -1,19 +1,17 @@
 package com.thinklab.infrastructure.adapter.out.validation;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.networknt.schema.JsonSchema;
-import com.networknt.schema.JsonSchemaFactory;
-import com.networknt.schema.SpecVersion;
-import com.networknt.schema.ValidationMessage;
+import com.networknt.schema.Schema;
+import com.networknt.schema.SchemaRegistry;
+import com.networknt.schema.SchemaRegistryConfig;
+import com.networknt.schema.SpecificationVersion;
+import com.networknt.schema.path.PathType;
 import com.thinklab.domain.port.SpecificationValidatorPort;
 import jakarta.inject.Singleton;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
 
-import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
-import java.util.stream.Collectors;
 
 /**
  * Validates an Asset's {@code specifications} map against a JSON Schema document fetched from
@@ -24,18 +22,21 @@ import java.util.stream.Collectors;
 @Singleton
 public class NetworkNtSpecificationValidatorAdapter implements SpecificationValidatorPort {
 
-    private final JsonSchemaFactory factory = JsonSchemaFactory.getInstance(SpecVersion.VersionFlag.V202012);
-    private final ObjectMapper objectMapper = new ObjectMapper();
+    // LEGACY writes the place of a violation the way the callers have always read it: "$.cpu".
+    private final SchemaRegistry registry = SchemaRegistry.withDefaultDialect(SpecificationVersion.DRAFT_2020_12,
+            builder -> builder.schemaRegistryConfig(SchemaRegistryConfig.builder().pathType(PathType.LEGACY).build()));
+    private final JsonMapper jsonMapper = new JsonMapper();
 
     @Override
     public List<String> validate(String jsonSchema, Map<String, String> specifications) {
-        JsonSchema schema = factory.getSchema(jsonSchema);
-        JsonNode payloadNode = objectMapper.valueToTree(specifications);
+        Schema schema = registry.getSchema(jsonSchema);
+        JsonNode payloadNode = jsonMapper.valueToTree(specifications);
 
-        Set<ValidationMessage> violations = schema.validate(payloadNode);
-        return violations.stream()
-                .map(ValidationMessage::getMessage)
-                .sorted(Comparator.naturalOrder())
-                .collect(Collectors.toList());
+        // The message alone does not say which field it is about, so the place goes before it.
+        return schema.validate(payloadNode).stream()
+                .map(violation -> violation.getInstanceLocation() + ": " + violation.getMessage())
+                .distinct()
+                .sorted()
+                .toList();
     }
 }
