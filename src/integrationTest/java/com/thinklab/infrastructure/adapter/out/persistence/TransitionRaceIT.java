@@ -52,9 +52,12 @@ class TransitionRaceIT implements TestPropertyProvider {
 
     private List<String> run(UUID id, UUID organisationId, ControlAssetUseCase.Action... actions) {
         return Flux.fromArray(actions)
-                .flatMap(action -> control.execute(id, organisationId, action, EXECUTOR).thenReturn("OK:" + action.name())
-                        .onErrorResume(e -> Mono.just(e.getClass().getSimpleName())), actions.length)
+                .flatMap(action -> outcome(action.name(), control.execute(id, organisationId, action, EXECUTOR)), actions.length)
                 .collectList().block(Duration.ofSeconds(30));
+    }
+
+    private static Mono<String> outcome(String name, Mono<Void> request) {
+        return request.thenReturn("OK:" + name).onErrorResume(e -> Mono.just(e.getClass().getSimpleName()));
     }
 
     @Test
@@ -78,10 +81,19 @@ class TransitionRaceIT implements TestPropertyProvider {
     void readyAgainstDecommission() {
         Asset asset = provisioned();
 
-        List<String> results = run(asset.getId(), asset.getOrganisationId(), ControlAssetUseCase.Action.READY, ControlAssetUseCase.Action.DECOMMISSION);
+        // Both requests read the asset before either writes. Through the use case, the second could read what the first wrote, and
+        // decommissioning an asset that is READY is allowed: two winners, one after the other, and no race.
+        Asset first = assets.findById(asset.getId(), asset.getOrganisationId()).block();
+        Asset second = assets.findById(asset.getId(), asset.getOrganisationId()).block();
+
+        List<String> results = Flux.merge(
+                outcome("READY", assets.updateStatus(asset.getId(), AssetStatus.READY, first.markReady(EXECUTOR))),
+                outcome("DECOMMISSION", assets.updateStatus(asset.getId(), AssetStatus.DECOMMISSIONED, second.decommission(EXECUTOR))))
+                .collectList().block(Duration.ofSeconds(30));
 
         List<String> winners = results.stream().filter(r -> r.startsWith("OK")).toList();
         assertEquals(1, winners.size(), results.toString());
+        assertEquals(1, results.stream().filter(InvalidAssetStatusException.class.getSimpleName()::equals).count(), results.toString());
         Asset stored = assets.findById(asset.getId(), asset.getOrganisationId()).block();
         assertEquals(winners.get(0).equals("OK:READY") ? AssetStatus.READY : AssetStatus.DECOMMISSIONED, stored.getStatus());
         assertEquals(2, stored.getAuditTrail().size());
