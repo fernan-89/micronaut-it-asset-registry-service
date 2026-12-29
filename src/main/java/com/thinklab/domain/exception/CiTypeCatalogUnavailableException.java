@@ -1,5 +1,7 @@
 package com.thinklab.domain.exception;
 
+import com.thinklab.kit.domain.BusinessException;
+
 /**
  * Domain Exception: the ci-type-catalog lookup failed (non-404 HTTP error, timeout, unreachable) while
  * {@code thinklab.ci-type-catalog.fail-closed} is {@code true} (ADR-027). Strict tenants prefer a refused
