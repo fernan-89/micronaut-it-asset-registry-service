@@ -52,4 +52,13 @@ class NetworkNtSpecificationValidatorAdapterTest {
         List<String> sorted = violations.stream().sorted().toList();
         assertEquals(sorted, violations);
     }
+
+    @Test
+    @DisplayName("should say in each violation which field it is about, and once")
+    void violationsNameTheField() {
+        String schema = "{\"type\":\"object\",\"properties\":{\"cpu\":{\"type\":\"string\",\"minLength\":3}},\"required\":[\"cpu\",\"ram\"]}";
+
+        assertEquals(List.of("$.cpu: must be at least 3 characters long", "$: required property 'ram' not found"),
+                adapter.validate(schema, Map.of("cpu", "i7")));
+    }
 }
