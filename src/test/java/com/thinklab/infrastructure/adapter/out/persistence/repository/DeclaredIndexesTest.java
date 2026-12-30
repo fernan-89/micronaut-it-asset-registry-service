@@ -23,7 +23,7 @@ class DeclaredIndexesTest {
         AssetIndexes declared = new AssetIndexes();
 
         assertEquals(AssetMongoRepositoryAdapter.COLLECTION_NAME, declared.collection());
-        assertEquals(List.of("organisationId_1_serialNumber_1"), names(declared, index -> true));
+        assertEquals(List.of("organisationId_1_serialNumber_1", "organisationId_1_createdAt_-1__id_-1"), names(declared, index -> true));
         assertEquals(List.of("organisationId_1_serialNumber_1"), names(declared, index -> index.getOptions().isUnique()));
     }
 }

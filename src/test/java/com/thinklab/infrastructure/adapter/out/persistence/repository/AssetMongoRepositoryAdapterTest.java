@@ -20,6 +20,8 @@ import com.thinklab.domain.model.Asset.AssetStatus;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument.AssetPersistenceMapper;
 import com.thinklab.kit.data.ServiceDatabase;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import org.bson.BsonDocument;
 import org.bson.BsonObjectId;
 import org.bson.codecs.configuration.CodecRegistries;
@@ -43,9 +45,11 @@ import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Answers.RETURNS_SELF;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -145,7 +149,7 @@ class AssetMongoRepositoryAdapterTest {
     @Test
     @DisplayName("findById should map the document back to the aggregate")
     void findByIdSuccess() {
-        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class);
+        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class, RETURNS_SELF);
         when(mongoCollection.find(any(Bson.class))).thenReturn(publisher);
         when(publisher.first()).thenReturn(Mono.just(AssetPersistenceMapper.toDocument(asset)));
 
@@ -159,7 +163,7 @@ class AssetMongoRepositoryAdapterTest {
     @Test
     @DisplayName("findById should complete empty when the asset does not exist")
     void findByIdEmpty() {
-        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class);
+        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class, RETURNS_SELF);
         when(mongoCollection.find(any(Bson.class))).thenReturn(publisher);
         when(publisher.first()).thenReturn(Mono.empty());
 
@@ -169,7 +173,7 @@ class AssetMongoRepositoryAdapterTest {
     @Test
     @DisplayName("findAllByOrganisationId should always filter by tenant and add status/category when given")
     void findAllFilters() {
-        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class);
+        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class, RETURNS_SELF);
         when(mongoCollection.find(any(Bson.class))).thenReturn(publisher);
         doAnswer(invocation -> {
             org.reactivestreams.Subscriber<AssetDocument> subscriber = invocation.getArgument(0);
@@ -177,7 +181,7 @@ class AssetMongoRepositoryAdapterTest {
             return null;
         }).when(publisher).subscribe(any());
 
-        StepVerifier.create(adapter.findAllByOrganisationId(organisationId, AssetStatus.READY, AssetCategory.LAPTOP))
+        StepVerifier.create(adapter.findAllByOrganisationId(organisationId, AssetStatus.READY, AssetCategory.LAPTOP, null, PageRequest.first()).flatMapIterable(Page::items))
                 .expectNextCount(1)
                 .verifyComplete();
 
@@ -192,7 +196,7 @@ class AssetMongoRepositoryAdapterTest {
     @Test
     @DisplayName("findAllByOrganisationId without optional filters should only constrain the tenant")
     void findAllTenantOnly() {
-        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class);
+        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class, RETURNS_SELF);
         when(mongoCollection.find(any(Bson.class))).thenReturn(publisher);
         doAnswer(invocation -> {
             org.reactivestreams.Subscriber<AssetDocument> subscriber = invocation.getArgument(0);
@@ -200,13 +204,34 @@ class AssetMongoRepositoryAdapterTest {
             return null;
         }).when(publisher).subscribe(any());
 
-        StepVerifier.create(adapter.findAllByOrganisationId(organisationId, null, null)).verifyComplete();
+        StepVerifier.create(adapter.findAllByOrganisationId(organisationId, null, null, null, PageRequest.first()).flatMapIterable(Page::items)).verifyComplete();
 
         ArgumentCaptor<Bson> captor = ArgumentCaptor.forClass(Bson.class);
         verify(mongoCollection).find(captor.capture());
         String rendered = render(captor.getValue()).toJson();
         assertTrue(rendered.contains("organisationId"));
         assertTrue(!rendered.contains("status") && !rendered.contains("category"));
+    }
+
+    @Test
+    @DisplayName("a search looks for what was typed, as it was typed, in the name and in the serial number; blank is no search")
+    void findAllSearching() {
+        FindPublisher<AssetDocument> publisher = mock(FindPublisher.class, RETURNS_SELF);
+        when(mongoCollection.find(any(Bson.class))).thenReturn(publisher);
+        doAnswer(invocation -> {
+            org.reactivestreams.Subscriber<AssetDocument> subscriber = invocation.getArgument(0);
+            Flux.<AssetDocument>empty().subscribe(subscriber);
+            return null;
+        }).when(publisher).subscribe(any());
+
+        adapter.findAllByOrganisationId(organisationId, null, null, " p1.*(", PageRequest.first()).block();
+        adapter.findAllByOrganisationId(organisationId, null, null, "  ", PageRequest.first()).block();
+
+        ArgumentCaptor<Bson> captor = ArgumentCaptor.forClass(Bson.class);
+        verify(mongoCollection, times(2)).find(captor.capture());
+        String searching = render(captor.getAllValues().get(0)).toJson();
+        assertTrue(searching.contains("\\\\Qp1.*(\\\\E") && searching.contains("name") && searching.contains("serialNumber"), searching);
+        assertTrue(!render(captor.getAllValues().get(1)).toJson().contains("serialNumber"));
     }
 
     @Test

@@ -25,6 +25,7 @@ public class AssetIndexes implements DeclaredIndexes {
     @Override
     public List<IndexModel> indexes() {
         return List.of(
-                new IndexModel(Indexes.ascending("organisationId", "serialNumber"), new IndexOptions().name(SERIAL_NUMBER).unique(true)));
+                new IndexModel(Indexes.ascending("organisationId", "serialNumber"), new IndexOptions().name(SERIAL_NUMBER).unique(true)),
+                AssetMongoRepositoryAdapter.NEWEST_FIRST.index("organisationId"));
     }
 }

@@ -5,10 +5,12 @@ import com.thinklab.application.mapper.AssetMapper;
 import com.thinklab.domain.model.Asset.AssetCategory;
 import com.thinklab.domain.model.Asset.AssetStatus;
 import com.thinklab.domain.repository.AssetRepository;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import jakarta.inject.Singleton;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
+import reactor.core.publisher.Mono;
 
 import java.util.UUID;
 
@@ -27,10 +29,10 @@ public class RetrieveAssetsUseCase {
         this.assetRepository = assetRepository;
     }
 
-    public Flux<AssetResponse> execute(UUID organisationId, AssetStatus status, AssetCategory category) {
+    public Mono<Page<AssetResponse>> execute(UUID organisationId, AssetStatus status, AssetCategory category, String search, PageRequest part) {
         log.info("[USE CASE] Retrieving assets for organisation: {} status: {} category: {}", organisationId, status, category);
 
-        return assetRepository.findAllByOrganisationId(organisationId, status, category)
-                .map(AssetMapper::toResponse);
+        return assetRepository.findAllByOrganisationId(organisationId, status, category, search, part)
+                .map(page -> page.map(AssetMapper::toResponse));
     }
 }
