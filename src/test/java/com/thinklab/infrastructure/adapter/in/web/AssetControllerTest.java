@@ -16,6 +16,10 @@ import com.thinklab.domain.exception.AssetNotFoundException;
 import com.thinklab.domain.exception.InvalidAssetStatusException;
 import com.thinklab.domain.model.Asset.AssetCategory;
 import com.thinklab.domain.model.Asset.AssetStatus;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
+import io.micronaut.http.HttpRequest;
+import io.micronaut.http.HttpResponse;
 import io.micronaut.http.HttpStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,7 +38,6 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
@@ -128,12 +131,12 @@ class AssetControllerTest {
     @Test
     @DisplayName("retrieveAll should scope by tenant and forward status/category filters")
     void retrieveAll() {
-        when(retrieveAssetsUseCase.execute(organisationId, AssetStatus.READY, AssetCategory.SERVER)).thenReturn(Flux.just(sample));
-        when(retrieveAssetsUseCase.execute(organisationId, null, null)).thenReturn(Flux.just(sample, sample));
+        when(retrieveAssetsUseCase.execute(organisationId, AssetStatus.READY, AssetCategory.SERVER, null, PageRequest.first())).thenReturn(Mono.just(new Page<>(List.of(sample), null)));
+        when(retrieveAssetsUseCase.execute(organisationId, null, null, null, PageRequest.first())).thenReturn(Mono.just(new Page<>(List.of(sample, sample), null)));
 
-        StepVerifier.create(controller.retrieveAll(organisationId.toString(), AssetStatus.READY, AssetCategory.SERVER))
+        StepVerifier.create(controller.retrieveAll(HttpRequest.GET("/"), organisationId.toString(), AssetStatus.READY, AssetCategory.SERVER, null, null, null).map(HttpResponse::body))
                 .expectNext(List.of(sample)).verifyComplete();
-        StepVerifier.create(controller.retrieveAll(organisationId.toString(), null, null))
+        StepVerifier.create(controller.retrieveAll(HttpRequest.GET("/"), organisationId.toString(), null, null, null, null, null).map(HttpResponse::body))
                 .assertNext(list -> assertEquals(2, list.size())).verifyComplete();
     }
 

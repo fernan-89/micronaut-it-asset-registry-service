@@ -1,14 +1,8 @@
 package com.thinklab.infrastructure.adapter.out.persistence.repository;
 
-import com.mongodb.ConnectionString;
-import com.mongodb.ErrorCategory;
-import com.mongodb.MongoClientSettings;
-import com.mongodb.MongoWriteException;
 import com.mongodb.client.model.Filters;
 import com.mongodb.client.model.Updates;
-import com.mongodb.reactivestreams.client.MongoClient;
 import com.mongodb.reactivestreams.client.MongoCollection;
-import io.micronaut.context.annotation.Property;
 import com.thinklab.domain.exception.AssetNotFoundException;
 import com.thinklab.domain.exception.InvalidAssetStatusException;
 import com.thinklab.domain.exception.DuplicateAssetException;
@@ -20,14 +14,16 @@ import com.thinklab.domain.repository.AssetRepository;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument.AssetPersistenceMapper;
 import com.thinklab.infrastructure.adapter.out.persistence.entity.AssetDocument.AuditEntryDocument;
+import com.thinklab.kit.data.ListOrder;
+import com.thinklab.kit.data.MongoFailures;
+import com.thinklab.kit.data.MongoPages;
+import com.thinklab.kit.data.ServiceDatabase;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import jakarta.inject.Singleton;
-import org.bson.codecs.configuration.CodecRegistries;
-import org.bson.codecs.configuration.CodecRegistry;
-import org.bson.codecs.pojo.PojoCodecProvider;
 import org.bson.conversions.Bson;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 
 import java.time.Instant;
@@ -35,8 +31,8 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 /**
  * MongoDB Reactive Repository Adapter.
@@ -48,42 +44,20 @@ import java.util.UUID;
 public class AssetMongoRepositoryAdapter implements AssetRepository {
 
     private static final Logger log = LoggerFactory.getLogger(AssetMongoRepositoryAdapter.class);
-    /** Used only when {@code mongodb.uri} names no database. */
-    static final String DEFAULT_DATABASE = "thinklab_asset_db";
     static final String COLLECTION_NAME = "assets";
+    static final ListOrder<AssetDocument> NEWEST_FIRST = ListOrder.descending("createdAt", AssetDocument::getCreatedAt, AssetDocument::getId);
     private static final String FIELD_ID = "_id";
     private static final String FIELD_UPDATED_AT = "updatedAt";
     private static final String FIELD_AUDIT_TRAIL = "auditTrail";
 
-    /**
-     * The MongoDB driver's default codec registry has no codec for arbitrary POJOs such as
-     * {@link AssetDocument}. Without a {@link PojoCodecProvider} every read/write fails with
-     * {@code CodecConfigurationException} (lesson learned from the Party Reference Data Directory rollout).
-     */
-    private static final CodecRegistry POJO_CODEC_REGISTRY = CodecRegistries.fromRegistries(
-            MongoClientSettings.getDefaultCodecRegistry(),
-            CodecRegistries.fromProviders(PojoCodecProvider.builder().automatic(true).build())
-    );
+    private final ServiceDatabase database;
 
-    private final MongoClient mongoClient;
-
-    private final String database;
-
-    /**
-     * The database comes from {@code mongodb.uri}, the same property the MongoDB client and the kit's
-     * warm-up use. It used to be hardcoded, so pointing {@code MONGODB_URI} at another database moved
-     * everything except this adapter's reads and writes.
-     */
-    public AssetMongoRepositoryAdapter(MongoClient mongoClient, @Property(name = "mongodb.uri") String mongoUri) {
-        this.mongoClient = mongoClient;
-        String configured = new ConnectionString(Objects.requireNonNull(mongoUri, "mongodb.uri cannot be null.")).getDatabase();
-        this.database = configured != null ? configured : DEFAULT_DATABASE;
+    public AssetMongoRepositoryAdapter(ServiceDatabase database) {
+        this.database = database;
     }
 
     private MongoCollection<AssetDocument> getCollection() {
-        return mongoClient.getDatabase(database)
-                .getCollection(COLLECTION_NAME, AssetDocument.class)
-                .withCodecRegistry(POJO_CODEC_REGISTRY);
+        return database.collection(COLLECTION_NAME, AssetDocument.class);
     }
 
     @Override
@@ -95,19 +69,9 @@ public class AssetMongoRepositoryAdapter implements AssetRepository {
         return Mono.from(getCollection().insertOne(document))
                 .doOnSuccess(result -> log.debug("[PERSISTENCE] Aggregate successfully created in MongoDB"))
                 .map(result -> asset)
-                .onErrorMap(AssetMongoRepositoryAdapter::isDuplicateSerialNumber, e -> new DuplicateAssetException(String.format(
+                .onErrorMap(e -> MongoFailures.isDuplicateKey(e, AssetIndexes.SERIAL_NUMBER), e -> new DuplicateAssetException(String.format(
                         "An Asset already exists for organisation [%s] and serial number [%s].",
                         asset.getOrganisationId(), asset.getSerialNumber())));
-    }
-
-    /**
-     * The losing insert of two concurrent creations with the same serial number: the use case's existence
-     * check passed for both, and the unique index ({@link AssetIndexInitializer}) rejected the second.
-     */
-    private static boolean isDuplicateSerialNumber(Throwable error) {
-        return error instanceof MongoWriteException write
-                && write.getError().getCategory() == ErrorCategory.DUPLICATE_KEY
-                && write.getError().getMessage().contains(AssetIndexInitializer.SERIAL_NUMBER_INDEX);
     }
 
     @Override
@@ -119,7 +83,7 @@ public class AssetMongoRepositoryAdapter implements AssetRepository {
     }
 
     @Override
-    public Flux<Asset> findAllByOrganisationId(UUID organisationId, AssetStatus status, AssetCategory category) {
+    public Mono<Page<Asset>> findAllByOrganisationId(UUID organisationId, AssetStatus status, AssetCategory category, String search, PageRequest part) {
         log.debug("[PERSISTENCE] Fetching Assets for organisation {} status {} category {}", organisationId, status, category);
 
         List<Bson> filters = new ArrayList<>();
@@ -131,8 +95,13 @@ public class AssetMongoRepositoryAdapter implements AssetRepository {
             filters.add(Filters.eq("category", category.name()));
         }
 
-        return Flux.from(getCollection().find(Filters.and(filters)))
-                .map(AssetPersistenceMapper::toDomain);
+        if (search != null && !search.isBlank()) {
+            // Quoted: what somebody types is text to find, never a pattern to run.
+            String typed = Pattern.quote(search.strip());
+            filters.add(Filters.or(Filters.regex("name", typed, "i"), Filters.regex("serialNumber", typed, "i")));
+        }
+
+        return MongoPages.read(getCollection(), Filters.and(filters), NEWEST_FIRST, part, FIELD_AUDIT_TRAIL).map(page -> page.map(AssetPersistenceMapper::toDomain));
     }
 
     @Override

@@ -15,6 +15,8 @@ import com.thinklab.domain.port.CiTypeCatalogPort;
 import com.thinklab.domain.port.SpecificationValidatorPort;
 import com.thinklab.domain.repository.AssetRepository;
 import com.thinklab.kit.domain.HashServicePort;
+import com.thinklab.kit.page.Page;
+import com.thinklab.kit.page.PageRequest;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,7 +24,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import reactor.core.publisher.Flux;
 import reactor.core.publisher.Mono;
 import reactor.test.StepVerifier;
 
@@ -228,15 +229,15 @@ class AssetUseCaseTest {
     @Test
     @DisplayName("Retrieve collection: should forward tenant, status and category filters")
     void retrieveCollection() {
-        when(assetRepository.findAllByOrganisationId(organisationId, AssetStatus.READY, AssetCategory.LAPTOP))
-                .thenReturn(Flux.just(asset));
-        when(assetRepository.findAllByOrganisationId(organisationId, null, null)).thenReturn(Flux.empty());
+        when(assetRepository.findAllByOrganisationId(organisationId, AssetStatus.READY, AssetCategory.LAPTOP, null, PageRequest.first()))
+                .thenReturn(Mono.just(new Page<>(List.of(asset), null)));
+        when(assetRepository.findAllByOrganisationId(organisationId, null, null, null, PageRequest.first())).thenReturn(Mono.just(new Page<>(List.of(), null)));
         RetrieveAssetsUseCase useCase = new RetrieveAssetsUseCase(assetRepository);
 
-        StepVerifier.create(useCase.execute(organisationId, AssetStatus.READY, AssetCategory.LAPTOP))
+        StepVerifier.create(useCase.execute(organisationId, AssetStatus.READY, AssetCategory.LAPTOP, null, PageRequest.first()).flatMapIterable(Page::items))
                 .expectNextCount(1)
                 .verifyComplete();
-        StepVerifier.create(useCase.execute(organisationId, null, null))
+        StepVerifier.create(useCase.execute(organisationId, null, null, null, PageRequest.first()).flatMapIterable(Page::items))
                 .verifyComplete();
     }
 

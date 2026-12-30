@@ -76,7 +76,7 @@ any non-terminal -> DECOMMISSIONED (terminal, no exit, no DELETE)
 |---|---|
 | initiate | `POST /it-asset-registry/v1/initiate` |
 | retrieve (single) | `GET /it-asset-registry/v1/{id}/retrieve` |
-| retrieve (collection, filters `status`, `category`) | `GET /it-asset-registry/v1/retrieve` |
+| retrieve (collection, filters `status`, `category`, `search` by name or serial number) | `GET /it-asset-registry/v1/retrieve`: comes in parts, newest first, 100 at a time and at most 500 with `limit`, the address of the next one in the `Link` header (kit ADR-018) |
 | update | `PUT /it-asset-registry/v1/{id}/update` |
 | assignment/update | `PUT /it-asset-registry/v1/{id}/assignment/update` |
 | control/ready, deploy, maintenance, decommission | `PUT /it-asset-registry/v1/{id}/control/{action}` |

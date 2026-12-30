@@ -14,7 +14,10 @@ import com.thinklab.application.usecase.RetrieveAssetsUseCase;
 import com.thinklab.application.usecase.UpdateAssetUseCase;
 import com.thinklab.domain.model.Asset.AssetCategory;
 import com.thinklab.domain.model.Asset.AssetStatus;
+import com.thinklab.kit.page.PageRequest;
+import com.thinklab.kit.web.PageResponse;
 import io.micronaut.core.annotation.Nullable;
+import io.micronaut.http.HttpRequest;
 import io.micronaut.http.HttpResponse;
 import io.micronaut.http.annotation.Body;
 import io.micronaut.http.annotation.Controller;
@@ -99,17 +102,24 @@ public class AssetController {
         return retrieveAssetUseCase.execute(id, UUID.fromString(tenantId)).map(HttpResponse::ok);
     }
 
-    /** Behavior Qualifier: {@code retrieve} (collection). Lists Assets scoped to a tenant. */
+    /**
+     * Behavior Qualifier: {@code retrieve} (collection). Lists Assets scoped to a tenant; {@code search} is a piece of the name or of the serial number. Newest first, {@code limit} at a time (100, at most
+     * 500), with the next part in the {@code Link} header (kit ADR-018).
+     */
     @Get("/retrieve")
-    public Mono<List<AssetResponse>> retrieveAll(
+    public Mono<HttpResponse<List<AssetResponse>>> retrieveAll(
+            HttpRequest<?> request,
             @Header(TENANT_HEADER) @NotBlank String tenantId,
             @QueryValue @Nullable AssetStatus status,
-            @QueryValue @Nullable AssetCategory category
+            @QueryValue @Nullable AssetCategory category,
+            @QueryValue @Nullable String search,
+            @QueryValue @Nullable Integer limit,
+            @QueryValue @Nullable String cursor
     ) {
         log.info("[ACTION: RETRIEVE_ASSETS] Received request to list assets for organisation: {} status: {} category: {}",
                 tenantId, status, category);
 
-        return Mono.defer(() -> retrieveAssetsUseCase.execute(UUID.fromString(tenantId), status, category).collectList());
+        return Mono.defer(() -> retrieveAssetsUseCase.execute(UUID.fromString(tenantId), status, category, search, PageRequest.of(limit, cursor))).map(page -> PageResponse.of(request, page));
     }
 
     /** Behavior Qualifier: {@code update}. Updates the descriptive information of an Asset. */
